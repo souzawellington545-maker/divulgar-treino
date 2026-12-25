@@ -43,7 +43,7 @@ async function handler(req, res) {
     return send(res, 400, { error: "Informe a categoria e descreva o problema em pelo menos 5 caracteres." });
   }
 
-  const token = req.headers["x-vercel-oidc-token"];
+  const token = process.env.VERCEL_OIDC_TOKEN;
   if (!token) return send(res, 503, { error: "A autenticação segura da IA ainda não está disponível nesta prévia." });
 
   const prompt = `Você é o assistente do Resolve Aí, especializado em orientar pessoas sobre problemas cotidianos com segurança. Analise a foto junto com a descrição. Não afirme certeza quando a imagem não permitir. Não invente peças, medições ou causas. Se for perigoso, recomende parar e procurar profissional.
