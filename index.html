@@ -14,7 +14,7 @@
 <section class="hero"><div class="eyebrow">Problema encontrado. Próximo passo: solução.</div><h1>Mostre o problema.<br><span>Descubra o caminho.</span></h1><p>Envie uma foto do que precisa consertar, entender ou melhorar. Conte o que está acontecendo e receba orientação prática.</p></section>
 <section class="workspace">
 <div class="panel"><div class="panel-head"><h2>O que você precisa resolver?</h2><span class="step">ETAPA 01 / 02</span></div>
-<div class="drop" id="drop"><input id="photo" type="file" accept="image/*" aria-label="Escolher foto"><div class="drop-content" id="dropContent"><div class="upload-icon">＋</div><strong>Solte uma foto aqui</strong><p>ou <span class="browse">escolha uma imagem</span> do celular ou computador</p><p>JPG, PNG ou WEBP · até 10 MB</p></div><img class="preview" id="preview" alt="Prévia da imagem enviada"></div>
+<div class="drop" id="drop"><input id="photo" type="file" accept="image/*" aria-label="Escolher foto"><div class="drop-content" id="dropContent"><div class="upload-icon">＋</div><strong>Solte uma foto aqui</strong><p>ou <span class="browse">escolha uma imagem</span> do celular ou computador</p><p>JPG, PNG ou WEBP · até 3 MB</p></div><img class="preview" id="preview" alt="Prévia da imagem enviada"></div>
 <div class="filebar" id="filebar"><span id="filename"></span><button class="textbtn" id="remove" type="button">Remover foto ×</button></div>
 <div class="field"><label for="category">Que tipo de situação é?</label><select id="category"><option value="">Escolha uma categoria</option><option>Conserto em casa</option><option>Eletrônicos e aparelhos</option><option>Móveis e objetos</option><option>Limpeza e organização</option><option>Roupas e acessórios</option><option>Plantas e jardim</option><option>Outro problema</option></select></div>
 <div class="field"><label for="details">Explique o que está acontecendo</label><textarea id="details" placeholder="Ex.: A torneira está pingando mesmo quando fecho. Começou ontem..."></textarea></div>
@@ -25,17 +25,30 @@
 </section>
 <section class="below"><div class="mini"><i>◎</i><b>Entenda antes de agir</b><span>Identifique possibilidades sem sair tentando qualquer coisa.</span></div><div class="mini"><i>⌁</i><b>Passos claros</b><span>Orientações organizadas para você saber por onde começar.</span></div><div class="mini"><i>◇</i><b>Alternativas econômicas</b><span>Considere opções simples quando forem seguras e adequadas.</span></div></section>
 <footer class="foot">RESOLVE AÍ · Uma ferramenta de apoio. Não substitui avaliação técnica profissional.</footer>
-</main><div class="toast" id="toast"></div><div class="modalback" id="modal"><div class="modal"><h2>Motor de inteligência em configuração</h2><p>A interface já está preparada para receber a foto e os detalhes. Para analisar imagens de verdade, falta conectar um serviço de IA por uma rota segura no servidor e configurar a chave como variável de ambiente — nunca exposta no navegador.</p><p>Esta prévia não inventa diagnósticos nem finge que analisou sua foto. O próximo passo técnico é integrar a análise real.</p><button id="closeModal">Entendi</button></div></div>
+</main><div class="toast" id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);let selectedFile=null,preferences=[];
 function toast(msg){$('toast').textContent=msg;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',2800)}
-function loadFile(file){if(!file)return;if(!file.type.startsWith('image/'))return toast('Escolha um arquivo de imagem.');if(file.size>10*1024*1024)return toast('A imagem deve ter até 10 MB.');selectedFile=file;$('preview').src=URL.createObjectURL(file);$('preview').style.display='block';$('dropContent').style.display='none';$('filebar').style.display='flex';$('filename').textContent=file.name}
+function loadFile(file){if(!file)return;if(!file.type.startsWith('image/'))return toast('Escolha um arquivo de imagem.');if(file.size>3*1024*1024)return toast('A imagem deve ter até 3 MB.');selectedFile=file;$('preview').src=URL.createObjectURL(file);$('preview').style.display='block';$('dropContent').style.display='none';$('filebar').style.display='flex';$('filename').textContent=file.name}
 $('photo').addEventListener('change',e=>loadFile(e.target.files[0]));
 $('remove').addEventListener('click',()=>{selectedFile=null;$('photo').value='';$('preview').removeAttribute('src');$('preview').style.display='none';$('dropContent').style.display='block';$('filebar').style.display='none'});
 ['dragenter','dragover'].forEach(ev=>$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.add('drag')}));
 ['dragleave','drop'].forEach(ev=>$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.remove('drag')}));
 $('drop').addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
 document.querySelectorAll('.chip').forEach(b=>b.addEventListener('click',()=>{b.classList.toggle('active');preferences.includes(b.textContent)?preferences=preferences.filter(x=>x!==b.textContent):preferences.push(b.textContent)}));
-$('analyze').addEventListener('click',()=>{if(!selectedFile)return toast('Envie uma foto para continuar.');if(!$('category').value)return toast('Escolha uma categoria.');if(!$('details').value.trim())return toast('Conte um pouco sobre o problema.');$('modal').style.display='grid'});
-$('closeModal').addEventListener('click',()=>$('modal').style.display='none');
+$('analyze').addEventListener('click',async()=>{
+ if(!selectedFile)return toast('Envie uma foto para continuar.');
+ if(!$('category').value)return toast('Escolha uma categoria.');
+ if(!$('details').value.trim())return toast('Conte um pouco sobre o problema.');
+ const button=$('analyze');button.disabled=true;button.textContent='Analisando sua foto...';
+ try{
+  const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Não foi possível ler a foto.'));reader.readAsDataURL(selectedFile)});
+  const response=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:base64,mimeType:selectedFile.type,category:$('category').value,details:$('details').value.trim(),preferences})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Não foi possível concluir a análise.');
+  $('cause').textContent=data.cause;$('steps').textContent=data.steps;$('tools').textContent=data.tools;$('estimate').textContent=data.estimate;$('safety').textContent=data.safety;
+  $('emptyResult').style.display='none';$('resultBody').style.display='block';toast('Análise concluída. Confira as orientações com atenção.');
+ }catch(error){toast(error.message||'Falha ao analisar. Tente novamente.')}
+ finally{button.disabled=false;button.innerHTML='Analisar meu problema <span>↗</span>'}
+});
 </script></body></html>
