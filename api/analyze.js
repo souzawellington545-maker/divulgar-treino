@@ -39,19 +39,25 @@ async function handler(req, res) {
   }
   const bytes = Buffer.from(image, "base64");
   if (!bytes.length) return send(res, 400, { error: "A imagem enviada está vazia ou inválida." });
-  if (typeof category !== "string" || category.length > 80 || typeof details !== "string" || details.trim().length < 5 || details.length > 1200) {
-    return send(res, 400, { error: "Informe a categoria e descreva o problema em pelo menos 5 caracteres." });
+  if (typeof category !== "string" || category.length > 120 || typeof details !== "string" || details.length > 1200) {
+    return send(res, 400, { error: "Os detalhes enviados são inválidos. Tente novamente." });
   }
 
   const token = process.env.VERCEL_OIDC_TOKEN;
   if (!token) return send(res, 503, { error: "A autenticação segura da IA ainda não está disponível nesta prévia." });
 
-  const prompt = `Você é o assistente do Resolve Aí, especializado em orientar pessoas sobre problemas cotidianos com segurança. Analise a foto junto com a descrição. Não afirme certeza quando a imagem não permitir. Não invente peças, medições ou causas. Se for perigoso, recomende parar e procurar profissional.
-Categoria: ${category}
-Relato: ${details.trim()}
+  const prompt = `Você é o investigador visual do Resolve Aí. A pessoa enviou uma foto porque NÃO sabe exatamente o que está acontecendo nem como resolver. Sua função é investigar a imagem e orientar o próximo passo, sem exigir que ela saiba descrever o problema.
+
+Observe a imagem com atenção. Identifique o objeto/situação quando possível, descreva apenas pistas realmente visíveis e apresente as hipóteses mais prováveis. Não invente detalhes que a foto não mostra e não trate hipótese como certeza.
+Se a foto não permitir identificar o problema, diga isso claramente e faça UMA pergunta objetiva que ajude a avançar. Mesmo assim, ofereça uma primeira verificação segura ou peça uma foto de outro ângulo/mais próxima, conforme fizer sentido.
+Não peça ao usuário para repetir informações que já forneceu. Não faça perguntas desnecessárias. Priorize ações simples, seguras e de baixo custo. Nunca instrua a abrir equipamentos ligados à tomada, mexer em fiação, gás, estruturas ou mecanismos perigosos. Se houver risco, oriente parar e procurar profissional.
+
+Categoria informada (pode estar vazia): ${category || "nenhuma; identifique pela imagem"}
+Detalhe adicional (pode estar vazio): ${details.trim() || "nenhum"}
 Preferências: ${Array.isArray(preferences) ? preferences.slice(0, 5).join(", ") : "nenhuma"}
-Responda em português brasileiro, com linguagem simples e prática. Retorne APENAS JSON válido com estas chaves string:
-{"cause":"o que pode estar acontecendo e o grau de certeza","steps":"passos numerados, começando pelo mais seguro","tools":"materiais/ferramentas e alternativas econômicas","estimate":"dificuldade (baixa/média/alta) e faixa de custo aproximada em reais, deixando claro quando não der para estimar","safety":"alertas importantes e quando chamar um profissional"}`;
+
+Responda em português brasileiro, linguagem simples e direta. Retorne APENAS JSON válido com estas chaves string:
+{"cause":"o que parece estar acontecendo; diferencie fato visível de hipótese","clues":"pistas específicas que você observou na imagem; se não houver, diga isso","confidence":"baixa, média ou alta e por quê, em uma frase","question":"uma única pergunta essencial, somente se realmente precisar de informação; caso contrário string vazia","steps":"passos numerados para investigar ou resolver, começando pelo mais seguro; se não for possível orientar reparo, diga o que verificar ou fotografar","tools":"materiais/ferramentas necessários, ou diga que ainda não é possível determinar","estimate":"dificuldade e custo aproximado em reais somente se houver base; caso contrário explique que depende da confirmação","safety":"riscos relevantes e quando parar e chamar um profissional"}`
 
   try {
     const response = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
@@ -79,7 +85,7 @@ Responda em português brasileiro, com linguagem simples e prática. Retorne APE
     const content = result.choices?.[0]?.message?.content;
     const text = Array.isArray(content) ? content.map((part) => part.text || "").join("\n") : content;
     const data = parseModelJson(text);
-    const fields = ["cause", "steps", "tools", "estimate", "safety"];
+    const fields = ["cause", "clues", "confidence", "question", "steps", "tools", "estimate", "safety"];
     if (fields.some((key) => typeof data[key] !== "string" || !data[key].trim())) {
       return send(res, 502, { error: "A análise veio incompleta. Tente novamente." });
     }
