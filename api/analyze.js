@@ -3,7 +3,7 @@ const MODEL = "openai/gpt-4.1-mini";
 
 // Best-effort per-instance protection. Production apps should add a shared rate limiter.
 const requests = new Map();
-export const config = { api: { bodyParser: { sizeLimit: "5mb" } } };
+
 
 function send(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json; charset=utf-8");
@@ -20,7 +20,7 @@ function parseModelJson(value) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return send(res, 405, { error: "Método não permitido." });
@@ -90,3 +90,6 @@ Responda em português brasileiro, com linguagem simples e prática. Retorne APE
     return send(res, 502, { error: "Não foi possível analisar agora. Verifique sua conexão e tente novamente." });
   }
 }
+
+module.exports = handler;
+module.exports.config = { api: { bodyParser: { sizeLimit: "5mb" } } };
