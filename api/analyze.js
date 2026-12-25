@@ -1,4 +1,3 @@
-const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const MODEL = "openai/gpt-4.1-mini";
 
 // Best-effort per-instance protection. Production apps should add a shared rate limiter.
@@ -39,7 +38,7 @@ async function handler(req, res) {
     return send(res, 400, { error: "Envie uma foto JPG, PNG ou WEBP válida." });
   }
   const bytes = Buffer.from(image, "base64");
-  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return send(res, 413, { error: "A foto precisa ter até 3 MB." });
+  if (!bytes.length) return send(res, 400, { error: "A imagem enviada está vazia ou inválida." });
   if (typeof category !== "string" || category.length > 80 || typeof details !== "string" || details.trim().length < 5 || details.length > 1200) {
     return send(res, 400, { error: "Informe a categoria e descreva o problema em pelo menos 5 caracteres." });
   }
