@@ -43,7 +43,9 @@ async function handler(req, res) {
     return send(res, 400, { error: "Os detalhes enviados são inválidos. Tente novamente." });
   }
 
-  const token = process.env.VERCEL_OIDC_TOKEN;
+  // Vercel injects the deployment OIDC token into the incoming Function request header at runtime.
+  // Keep the environment-variable fallback for local development when available.
+  const token = req.headers["x-vercel-oidc-token"] || process.env.VERCEL_OIDC_TOKEN;
   if (!token) return send(res, 503, { error: "A autenticação segura da IA ainda não está disponível nesta prévia." });
 
   const prompt = `Você é o investigador visual do Resolve Aí. A pessoa enviou uma foto porque NÃO sabe exatamente o que está acontecendo nem como resolver. Sua função é investigar a imagem e orientar o próximo passo, sem exigir que ela saiba descrever o problema.
