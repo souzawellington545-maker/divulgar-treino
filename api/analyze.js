@@ -85,8 +85,8 @@ Responda em português brasileiro, linguagem simples e direta. Retorne APENAS JS
     const content = result.choices?.[0]?.message?.content;
     const text = Array.isArray(content) ? content.map((part) => part.text || "").join("\n") : content;
     const data = parseModelJson(text);
-    const fields = ["cause", "clues", "confidence", "question", "steps", "tools", "estimate", "safety"];
-    if (fields.some((key) => typeof data[key] !== "string" || !data[key].trim())) {
+    const fields = ["cause", "clues", "confidence", "steps", "tools", "estimate", "safety"];
+    if (fields.some((key) => typeof data[key] !== "string" || !data[key].trim()) || typeof data.question !== "string") {
       return send(res, 502, { error: "A análise veio incompleta. Tente novamente." });
     }
     return send(res, 200, Object.fromEntries(fields.map((key) => [key, data[key].slice(0, 3500)])));
