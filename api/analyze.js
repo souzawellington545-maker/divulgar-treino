@@ -1,8 +1,5 @@
-const MODEL = "openai/gpt-4.1-mini";
-
-// Best-effort per-instance protection. Production apps should add a shared rate limiter.
+const MODEL = "gemini-3.5-flash-lite";
 const requests = new Map();
-
 
 function send(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json; charset=utf-8");
@@ -11,8 +8,8 @@ function send(res, status, body) {
 }
 
 function parseModelJson(value) {
-  if (typeof value !== "string") throw new Error("Resposta inesperada do modelo.");
-  const cleaned = value.trim().replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
+  if (typeof value !== "string") throw new Error("Resposta inesperada do Gemini.");
+  const cleaned = value.trim().replace(/^\s*json\s*/i, "");
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("A IA não retornou um plano estruturado.");
@@ -25,12 +22,15 @@ async function handler(req, res) {
     return send(res, 405, { error: "Método não permitido." });
   }
 
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return send(res, 503, { error: "Falta conectar a chave gratuita do Gemini. Configure GEMINI_API_KEY nas variáveis do projeto." });
+  }
+
   const ip = String(req.headers["x-forwarded-for"] || "unknown").split(",")[0].trim();
   const now = Date.now();
   const recent = (requests.get(ip) || []).filter((time) => now - time < 60 * 60 * 1000);
   if (recent.length >= 8) return send(res, 429, { error: "Limite de 8 análises por hora atingido. Tente mais tarde." });
-  recent.push(now);
-  requests.set(ip, recent);
 
   const body = req.body || {};
   const { image, mimeType, category, details, preferences = [] } = body;
@@ -38,62 +38,57 @@ async function handler(req, res) {
     return send(res, 400, { error: "Envie uma foto JPG, PNG ou WEBP válida." });
   }
   const bytes = Buffer.from(image, "base64");
-  if (!bytes.length) return send(res, 400, { error: "A imagem enviada está vazia ou inválida." });
+  if (!bytes.length || bytes.length > 4 * 1024 * 1024) {
+    return send(res, 400, { error: "A foto está vazia ou ficou grande demais. Tente outra foto." });
+  }
   if (typeof category !== "string" || category.length > 120 || typeof details !== "string" || details.length > 1200) {
     return send(res, 400, { error: "Os detalhes enviados são inválidos. Tente novamente." });
   }
 
-  // Vercel injects the deployment OIDC token into the incoming Function request header at runtime.
-  // Keep the environment-variable fallback for local development when available.
-  const token = req.headers["x-vercel-oidc-token"] || process.env.VERCEL_OIDC_TOKEN;
-  if (!token) return send(res, 503, { error: "A autenticação segura da IA ainda não está disponível nesta prévia." });
-
-  const prompt = `Você é o investigador visual do Resolve Aí. A pessoa enviou uma foto porque NÃO sabe exatamente o que está acontecendo nem como resolver. Sua função é investigar a imagem e orientar o próximo passo, sem exigir que ela saiba descrever o problema.
-
-Observe a imagem com atenção. Identifique o objeto/situação quando possível, descreva apenas pistas realmente visíveis e apresente as hipóteses mais prováveis. Não invente detalhes que a foto não mostra e não trate hipótese como certeza.
-Se a foto não permitir identificar o problema, diga isso claramente e faça UMA pergunta objetiva que ajude a avançar. Mesmo assim, ofereça uma primeira verificação segura ou peça uma foto de outro ângulo/mais próxima, conforme fizer sentido.
-Não peça ao usuário para repetir informações que já forneceu. Não faça perguntas desnecessárias. Priorize ações simples, seguras e de baixo custo. Nunca instrua a abrir equipamentos ligados à tomada, mexer em fiação, gás, estruturas ou mecanismos perigosos. Se houver risco, oriente parar e procurar profissional.
-
-Categoria informada (pode estar vazia): ${category || "nenhuma; identifique pela imagem"}
-Detalhe adicional (pode estar vazio): ${details.trim() || "nenhum"}
-Preferências: ${Array.isArray(preferences) ? preferences.slice(0, 5).join(", ") : "nenhuma"}
-
-Responda em português brasileiro, linguagem simples e direta. Retorne APENAS JSON válido com estas chaves string:
-{"cause":"o que parece estar acontecendo; diferencie fato visível de hipótese","clues":"pistas específicas que você observou na imagem; se não houver, diga isso","confidence":"baixa, média ou alta e por quê, em uma frase","question":"uma única pergunta essencial, somente se realmente precisar de informação; caso contrário string vazia","steps":"passos numerados para investigar ou resolver, começando pelo mais seguro; se não for possível orientar reparo, diga o que verificar ou fotografar","tools":"materiais/ferramentas necessários, ou diga que ainda não é possível determinar","estimate":"dificuldade e custo aproximado em reais somente se houver base; caso contrário explique que depende da confirmação","safety":"riscos relevantes e quando parar e chamar um profissional"}`
+  const prompt = [
+    "Você é o investigador visual do Resolve Aí. A pessoa enviou uma foto porque NÃO sabe exatamente o que está acontecendo nem como resolver. Investigue a imagem e oriente o próximo passo, sem exigir que ela saiba descrever o problema.",
+    "Observe a imagem com atenção. Identifique o objeto/situação quando possível, descreva apenas pistas realmente visíveis e apresente as hipóteses mais prováveis. Não invente detalhes que a foto não mostra e não trate hipótese como certeza.",
+    "Se a foto não permitir identificar o problema, diga isso claramente e faça UMA pergunta objetiva que ajude a avançar. Mesmo assim, ofereça uma primeira verificação segura ou peça uma foto de outro ângulo/mais próxima, conforme fizer sentido.",
+    "Priorize ações simples, seguras e de baixo custo. Nunca instrua a abrir equipamentos ligados à tomada, mexer em fiação, gás, estruturas ou mecanismos perigosos. Se houver risco, oriente parar e procurar profissional.",
+    "Categoria informada: " + (category || "nenhuma; identifique pela imagem"),
+    "Detalhe adicional: " + (details.trim() || "nenhum"),
+    "Preferências: " + (Array.isArray(preferences) ? preferences.slice(0, 5).join(", ") : "nenhuma"),
+    "Responda em português brasileiro, linguagem simples e direta. Retorne APENAS JSON válido com estas chaves string:",
+    '{"cause":"o que parece estar acontecendo; diferencie fato visível de hipótese","clues":"pistas específicas observadas na imagem","confidence":"baixa, média ou alta e por quê","question":"uma única pergunta essencial ou string vazia","steps":"passos numerados para investigar ou resolver, começando pelo mais seguro","tools":"materiais/ferramentas necessários ou diga que ainda não é possível determinar","estimate":"dificuldade e custo aproximado em reais somente se houver base","safety":"riscos relevantes e quando parar e chamar um profissional"}'
+  ].join("\n\n");
 
   try {
-    const response = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent", {
       method: "POST",
-      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: MODEL,
-        temperature: 0.2,
-        max_tokens: 1200,
-        messages: [{ role: "user", content: [
-          { type: "text", text: prompt },
-          { type: "image_url", image_url: { url: `data:${mimeType};base64,${image}`, detail: "high" } }
-        ] }]
+        contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: image } }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 1600, responseMimeType: "application/json" }
       }),
       signal: AbortSignal.timeout(55000)
     });
+
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const message = response.status === 402 ? "O serviço de IA está sem créditos disponíveis." :
-        response.status === 401 || response.status === 403 ? "A autenticação da IA foi recusada. Verifique a configuração do projeto." :
-        "O serviço de IA não conseguiu responder agora. Tente novamente.";
-      console.error("AI Gateway error", response.status, result.error?.message || "");
+      console.error("Gemini API error", response.status, result.error?.message || "");
+      const message = response.status === 400 ? "O Gemini recusou a foto ou o formato enviado. Tente outra imagem." :
+        response.status === 401 || response.status === 403 ? "A chave do Gemini não foi aceita. Confira GEMINI_API_KEY." :
+        response.status === 429 ? "O limite gratuito do Gemini foi atingido por enquanto. Aguarde e tente novamente." :
+        "O Gemini não conseguiu responder agora. Tente novamente.";
       return send(res, 502, { error: message });
     }
-    const content = result.choices?.[0]?.message?.content;
-    const text = Array.isArray(content) ? content.map((part) => part.text || "").join("\n") : content;
-    const data = parseModelJson(text);
+
+    const output = result.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("\n");
+    const data = parseModelJson(output);
     const fields = ["cause", "clues", "confidence", "steps", "tools", "estimate", "safety"];
     if (fields.some((key) => typeof data[key] !== "string" || !data[key].trim()) || typeof data.question !== "string") {
       return send(res, 502, { error: "A análise veio incompleta. Tente novamente." });
     }
-    return send(res, 200, Object.fromEntries(fields.map((key) => [key, data[key].slice(0, 3500)])));
+    recent.push(now);
+    requests.set(ip, recent);
+    return send(res, 200, Object.fromEntries([...fields, "question"].map((key) => [key, data[key].slice(0, 3500)])));
   } catch (error) {
-    console.error("Resolve Aí analysis failed", error?.message || error);
+    console.error("Resolve Aí Gemini analysis failed", error?.message || error);
     return send(res, 502, { error: "Não foi possível analisar agora. Verifique sua conexão e tente novamente." });
   }
 }
